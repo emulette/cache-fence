@@ -7,6 +7,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-10-24
+
+### Security
+
+- Update development dependencies to clear high-severity advisories in `vite` and
+  `undici` (via testcontainers); `npm audit` reports no vulnerabilities. The runtime
+  code is unchanged from 0.2.1, and the package still has no runtime dependencies.
+
+### Changed
+
+- Generate type declarations with Oxc. tsdown 0.23.2 no longer emits them through the
+  classic TypeScript API, which TypeScript 7 removed. The published declarations are
+  unchanged apart from quote style.
+
 ## [0.2.1] - 2026-10-01
 
 ### Added
