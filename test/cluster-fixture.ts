@@ -91,7 +91,15 @@ async function findFreePorts(count: number): Promise<number[]> {
   return ports;
 }
 
-/** Starts one cluster-enabled `redis-server` per port, then joins them into a cluster. */
+/**
+ * Starts one cluster-enabled `redis-server` per port, then joins them into a cluster.
+ *
+ * Redis 8.12 refuses to start a cluster node whose bus port is neither on TLS nor explicitly
+ * waived with `cluster-bus-port-protected-mode no`. The waiver is safe here because the bus
+ * ports are never published, so only the nodes inside this container can reach them. Older
+ * Redis and Valkey reject the directive as unknown, so it is passed only to a server binary
+ * that contains it.
+ */
 function clusterBootScript(ports: number[]): string {
   const servers = ports.map((port) =>
     [
@@ -109,6 +117,7 @@ function clusterBootScript(ports: number[]): string {
       '--dir /tmp',
       '--daemonize yes',
       `--logfile /tmp/redis-${port}.log`,
+      '$bus_protection',
     ].join(' '),
   );
   const readiness = ports.map(
@@ -118,6 +127,10 @@ function clusterBootScript(ports: number[]): string {
 
   return [
     'set -e',
+    'bus_protection=""',
+    'if grep -q cluster-bus-port-protected-mode "$(command -v redis-server)"; then',
+    '  bus_protection="--cluster-bus-port-protected-mode no"',
+    'fi',
     ...servers,
     ...readiness,
     `redis-cli --cluster create ${addresses} --cluster-yes`,
