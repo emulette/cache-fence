@@ -121,11 +121,17 @@ describe('atomic cache reads', () => {
       const cache = createFencedCache({ redis, namespace, onError: (event) => errors.push(event) });
 
       expect(
-        await cache.getOrCompute('item', async () => 'computed', {
+        await cache.getOrComputeResult('item', async () => 'computed', {
           ttlMs: 60_000,
           staleTtlMs: 120_000,
         }),
-      ).toBe('computed');
+      ).toEqual({
+        value: 'computed',
+        source: 'computed',
+        generation: await cache.generation(),
+        // A broken fresh entry cannot be trusted to be overwritten; a broken stale copy can.
+        write: entry === 'fresh' ? 'skipped' : 'accepted',
+      });
 
       expect(reads).toBe(1);
       expect(errors).toHaveLength(1);
@@ -133,6 +139,7 @@ describe('atomic cache reads', () => {
       expect(String(errors[0]?.error)).toContain('WRONGTYPE');
       if (entry === 'fresh') {
         expect(await fx.raw.lRange(storageKey, 0, -1)).toEqual(['not-a-cache-string']);
+        await expect(cache.get('item')).rejects.toThrow('WRONGTYPE');
       } else {
         expect(await cache.get('item')).toBe('computed');
         expect(await fx.raw.get(storageKey)).toBe(

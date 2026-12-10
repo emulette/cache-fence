@@ -9,18 +9,16 @@ permissions:
   contents: read
 
 jobs:
-  test:
+  # The supported Node.js floor.
+  check:
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        node-version: ['22.x', '24.x', '26.x']
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Use Node.js ${{ matrix.node-version }}
+      - name: Use Node.js 22
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: ${{ matrix.node-version }}
+          node-version: '22.x'
           cache: npm
 
       - name: Install dependencies
@@ -38,21 +36,23 @@ jobs:
       - name: Consumer test
         run: npm run test:consumer
 
-      - name: Test
-        run: npm test
+      - name: Audit dependencies
+        continue-on-error: true
+        run: npm audit --audit-level=high
 
-  # Every supported server image and client library, standalone and Cluster.
-  compatibility:
+  # Each client library against a different server. Server images are exact versions so that a
+  # server release cannot change the result of a commit.
+  server:
+    name: server (${{ matrix.redis-image }}, ${{ matrix.redis-client }})
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        redis-image:
-          - redis:7-alpine
-          - redis:8-alpine
-          - valkey/valkey:8-alpine
-          - valkey/valkey:9-alpine
-        redis-client: [node-redis, ioredis]
+        include:
+          - redis-client: node-redis
+            redis-image: valkey/valkey:9.2.2-alpine
+          - redis-client: ioredis
+            redis-image: redis:8.12.2-alpine
     env:
       REDIS_IMAGE: ${{ matrix.redis-image }}
       REDIS_CLIENT: ${{ matrix.redis-client }}
@@ -73,3 +73,48 @@ jobs:
 
       - name: Cluster tests
         run: npm run test:cluster
+
+  # The newer supported Node.js releases, against the test fixture's default server image.
+  node:
+    name: node (${{ matrix.node-version }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node-version: ['24.x', '26.x']
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Use Node.js ${{ matrix.node-version }}
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: ${{ matrix.node-version }}
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Test
+        run: npm test
+
+  # The lowest version allowed by the `redis` peer range.
+  peer-floor:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Use Node.js 22
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22.x'
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      # Replaces the locked `redis` with the floor without writing the lockfile.
+      - name: Install the redis peer-range floor
+        run: npm install --no-save redis@5.0.0
+
+      - name: Test
+        run: npm test

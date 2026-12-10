@@ -53,8 +53,6 @@ export interface ClusterFixture {
   cluster: RawRedisCluster;
   /** `host:port` of every master, in the client's topology order. */
   masterAddresses: string[];
-  /** The slot a key hashes to, answered by the server (`CLUSTER KEYSLOT`). */
-  keySlot(key: string): Promise<number>;
   /** `host:port` of the master owning the key's slot. */
   masterAddressForKey(key: string): Promise<string>;
   flush(): Promise<void>;
@@ -257,6 +255,7 @@ export async function startClusterFixture(): Promise<ClusterFixture> {
         scanIterator: (options) => scanAllMasters(cluster, options),
       };
 
+  /** The slot a key hashes to, answered by the server (`CLUSTER KEYSLOT`). */
   const keySlot = async (key: string): Promise<number> => {
     const client = await cluster.nodeClient(cluster.masters[0]);
     return client.clusterKeySlot(key);
@@ -266,7 +265,6 @@ export async function startClusterFixture(): Promise<ClusterFixture> {
     commands,
     cluster,
     masterAddresses: cluster.masters.map((master) => `${master.host}:${master.port}`),
-    keySlot,
     masterAddressForKey: async (key) => {
       const shard = cluster.slots[await keySlot(key)];
       return `${shard.master.host}:${shard.master.port}`;

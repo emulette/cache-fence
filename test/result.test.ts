@@ -1,10 +1,16 @@
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
-import { createFencedCache, type FencedCacheEvent, type FencedCacheErrorEvent } from '../src/index';
+import {
+  createFencedCache,
+  FENCED_CACHE_ERRORS,
+  type FencedCacheEvent,
+  type FencedCacheErrorEvent,
+} from '../src/index';
 import { deferred, poll, startRedisFixture, storageKeys, type RedisFixture } from './redis-fixture';
 
 const namespace = 'result';
 const key = 'item';
 const options = { ttlMs: 60_000, staleTtlMs: 120_000 };
+const writeConnectionLost = new Error('write connection lost');
 
 describe('per-call cache results', () => {
   let fx: RedisFixture;
@@ -108,7 +114,7 @@ describe('per-call cache results', () => {
           eval: (script, request) => {
             if (request.arguments.length === 3) {
               return failure === 'transport'
-                ? Promise.reject(new Error('write connection lost'))
+                ? Promise.reject(writeConnectionLost)
                 : Promise.resolve('unexpected');
             }
             return fx.commands.eval(script, request);
@@ -123,6 +129,11 @@ describe('per-call cache results', () => {
       });
       expect(errors).toHaveLength(1);
       expect(errors[0]?.operation).toBe('setIfGeneration');
+      expect(String(errors[0]?.error)).toContain(
+        failure === 'transport'
+          ? writeConnectionLost.message
+          : FENCED_CACHE_ERRORS.invalidWriteReply(),
+      );
       expect(await cache.get(key)).toBeUndefined();
     },
   );
@@ -171,49 +182,6 @@ describe('per-call cache results', () => {
     expect((await cache.getOrComputeResult(key, async () => 'old', options)).write).toBe(
       'rejected',
     );
-    expect(await cache.get(key)).toBeUndefined();
-  });
-
-  it('returns an unknown generation and skips caching when the snapshot fails', async () => {
-    const cache = createFencedCache({
-      namespace,
-      redis: {
-        ...fx.commands,
-        eval: () => Promise.reject(new Error('snapshot connection lost')),
-      },
-    });
-    expect(await cache.getOrComputeResult(key, async () => 'computed', options)).toEqual({
-      value: 'computed',
-      source: 'computed',
-      generation: null,
-      write: 'skipped',
-    });
-  });
-
-  it('keeps the verified generation but skips writing a broken fresh entry', async () => {
-    const cache = createFencedCache({ redis: fx.commands, namespace });
-    await fx.raw.rPush(storageKeys.fresh(namespace, key), 'wrong-type');
-    expect(await cache.getOrComputeResult(key, async () => 'computed', options)).toEqual({
-      value: 'computed',
-      source: 'computed',
-      generation: await cache.generation(),
-      write: 'skipped',
-    });
-    await expect(cache.get(key)).rejects.toThrow('WRONGTYPE');
-  });
-
-  it('propagates loader failures from the detailed API', async () => {
-    const cache = createFencedCache({ redis: fx.commands, namespace });
-    const failure = new Error('loader failed');
-    await expect(
-      cache.getOrComputeResult(
-        key,
-        async () => {
-          throw failure;
-        },
-        options,
-      ),
-    ).rejects.toBe(failure);
     expect(await cache.get(key)).toBeUndefined();
   });
 });

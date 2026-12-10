@@ -28,9 +28,4 @@ export class SingleFlight {
     this.inFlight.set(key, promise);
     return promise;
   }
-
-  /** Number of flights currently running. Intended for tests and diagnostics. */
-  get size(): number {
-    return this.inFlight.size;
-  }
 }

@@ -6,18 +6,25 @@ are the source of truth: where they say something more specific than this file, 
 
 ## Commands
 
-- Use the pinned toolchain (`rust-toolchain.toml`) and the committed lockfile (`--locked`).
+- Use Node.js 22 or later (`engines` in `package.json`) and the committed lockfile: install
+  with `npm ci`.
 - The workflows in `.github/workflows` define the required checks. Run the ones your change
-  affects, with the same flags. In a Rust workspace they are usually:
+  affects, with the same commands. CI runs:
 
   ```sh
-  cargo fmt --all --check
-  cargo clippy --workspace --all-targets --all-features --locked -- -D warnings
-  cargo test --workspace --all-features --locked
-  RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps --locked
+  npm run typecheck
+  npm run lint
+  npm run build
+  npm run test:consumer
+  npm test
+  npm run test:cluster
   ```
 
-- Run the narrowest relevant test first, then widen to the crate and the workspace.
+  `npm test` and `npm run test:cluster` start Redis or Valkey in Docker through testcontainers;
+  `REDIS_IMAGE` selects the server image and `REDIS_CLIENT` the client library (`node-redis` or
+  `ioredis`). `npm run format` applies the Biome formatting that `npm run lint` checks.
+- Run the narrowest relevant test first (`npx vitest run test/<name>.test.ts`), then the whole
+  suite.
 - Treat every failure and warning as yours until you have reproduced it on the base branch.
 
 ## Changes
@@ -50,14 +57,15 @@ are the source of truth: where they say something more specific than this file, 
 - Design public items by the
   [Rust API Guidelines](https://rust-lang.github.io/api-guidelines/checklist.html).
 
-## Rust code
+## TypeScript code
 
-- Return `Result` for failures a caller can cause or handle. Panic only on bugs, and keep
-  `unwrap` and `expect` off paths that input can reach.
-- Library crates do not print and do not install a logger; they log through the `log` or
-  `tracing` facade.
-- Avoid `unsafe`. Where it is needed, each `unsafe` block has a `// SAFETY:` comment, each
-  `unsafe fn` has a `# Safety` section, and every safe function stays sound for any input.
+- `tsconfig.json` is strict. Exported functions and class members carry explicit types: Oxc
+  generates the declarations and needs code compatible with `isolatedDeclarations`.
+- Error messages live in `src/fenced-cache.errors.ts` (`FENCED_CACHE_ERRORS`). Do not build
+  message strings elsewhere.
+- The library does not print or log. It reports suppressed failures and cache outcomes through
+  the `onError` and `onEvent` callbacks.
+- The package has no runtime dependencies; `redis` is an optional peer dependency.
 
 ## Tests
 
@@ -67,6 +75,10 @@ are the source of truth: where they say something more specific than this file, 
   neighboring tests.
 - Keep tests deterministic: no network, no fixed sleeps, no reliance on test order or timing.
 - Do not add trivial tests for coverage.
+- Test each behavior once, at the level closest to it. Do not assert it again in another test
+  file, layer, language binding or the package consumer check.
+- Test what this project does, not the platform, a dependency or the CI configuration.
+- Assert error kinds or codes, not message text, unless the text is the contract.
 - A performance claim needs benchmark results from before and after the change.
 
 ## Documentation and changelog
@@ -79,6 +91,16 @@ are the source of truth: where they say something more specific than this file, 
 - A user-visible change gets an entry under `Unreleased` in `CHANGELOG.md`, in
   [Keep a Changelog](https://keepachangelog.com/) form (Added, Changed, Deprecated, Removed,
   Fixed, Security) and written for users. Internal changes get none.
+
+## CI and process
+
+- Do as much verification as well-maintained open-source projects in the same field do, and no
+  more. CI is one workflow that builds, tests and lints each push and pull request. The release
+  workflow checks that the tag matches the version, then builds and publishes.
+- Do not add scheduled or maintenance workflows, gates on other workflows' results, post-publish
+  checks, or matrix entries for platforms and versions that do not behave differently.
+- Do not add consistency checkers, evidence records, measurement logs, progress tables, or
+  checklist items for what CI already enforces. Git history and the CHANGELOG are the record.
 
 ## Dependencies and security
 

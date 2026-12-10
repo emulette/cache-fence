@@ -13,8 +13,6 @@ npm install cache-fence redis
 ```
 
 Node.js >= 22. `redis` (node-redis) `>=5.0.0 <7` is an optional peer dependency.
-The test suite runs against Redis 7 and 8 and Valkey 8 and 9 in isolated Docker containers, standalone and as a
-three-master Cluster, through both node-redis and ioredis.
 
 **Upgrading from 0.1.x:** 0.2.0 changes generation types and Redis storage. Read [Migration](#migration-from-01x)
 before deploying readers or invalidators.
@@ -292,30 +290,22 @@ npm run test:consumer
 node bench/run.mjs
 ```
 
-The tests reproduce an unfenced resurrection and exercise real Redis fencing, metadata loss/eviction,
-failed cleanup, concurrent replacement, SWR, serialization, per-call results and Cluster slot routing.
-Consumer checks install a packed tarball and run both ESM and CJS entry points against Redis.
+The tests exercise real Redis fencing, metadata loss, failed cleanup, concurrent replacement, SWR,
+serialization, per-call results and a three-master Cluster. Consumer checks install a packed tarball and load
+both the ESM and CJS entry points.
 
-The server image and the client behind the adapter are selected per run. CI covers every combination:
+The server image and the client behind the adapter are selected per run:
 
 ```sh
-REDIS_IMAGE=valkey/valkey:9-alpine REDIS_CLIENT=ioredis npm test
-REDIS_IMAGE=redis:8-alpine REDIS_CLIENT=ioredis npm run test:cluster
+REDIS_IMAGE=valkey/valkey:9.2.2-alpine REDIS_CLIENT=ioredis npm test
+REDIS_IMAGE=redis:8.12.2-alpine REDIS_CLIENT=ioredis npm run test:cluster
 ```
 
-`REDIS_IMAGE` defaults to `redis:7-alpine`; `REDIS_CLIENT` is `node-redis` (default) or `ioredis`.
+`REDIS_IMAGE` defaults to the exact Redis 8 image set in [test/redis-fixture.ts](test/redis-fixture.ts);
+`REDIS_CLIENT` is `node-redis` (default) or `ioredis`.
 
-A local 0.2.0 run on 2026-09-08 (Apple M4 Pro, Node 26.5.0, Redis 7.4.10 in Docker) measured:
-
-| Operation | p50 µs | Mean µs |
-| --- | ---: | ---: |
-| Fenced write | 98.4 | 107.7 |
-| Plain SET with TTL | 91.9 | 99.1 |
-| Verified cache hit | 100.8 | 114.8 |
-| Raw GET + JSON.parse | 90.3 | 109.2 |
-
-The 10,000-key cleanup median was **17.1 ms** across three rounds. These are local latency measurements,
-not production capacity estimates. [bench/](bench/) documents the workload, added stamp cost and caveats.
+Latency and cleanup measurements, with the benchmark workload, stamp cost and caveats, are in
+[bench/README.md](bench/README.md#sample-results).
 
 ## License
 

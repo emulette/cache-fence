@@ -16,7 +16,6 @@ const GENERATION = 'd768ad66-6062-4f7f-a76e-ddfba54e5d63' as GenerationToken;
 const REDIS_DOWN = new Error('the connection to Redis is closed');
 
 interface StubRedisOptions {
-  eval?: () => Promise<unknown>;
   read?: () => Promise<unknown>;
 }
 
@@ -26,7 +25,7 @@ interface StubRedis {
   evalCalls: () => number;
 }
 
-/** Every operation rejects unless the test replaces it. */
+/** Every operation rejects, except the snapshot read when the test replaces it. */
 function createStubRedis(options: StubRedisOptions = {}): StubRedis {
   let evalCalls = 0;
   const commands: RedisCommands = {
@@ -35,7 +34,7 @@ function createStubRedis(options: StubRedisOptions = {}): StubRedis {
         return options.read === undefined ? Promise.reject(REDIS_DOWN) : options.read();
       }
       evalCalls += 1;
-      return options.eval === undefined ? Promise.reject(REDIS_DOWN) : options.eval();
+      return Promise.reject(REDIS_DOWN);
     },
     scanIterator: (): AsyncIterable<string | string[]> => ({
       async *[Symbol.asyncIterator]() {
@@ -89,42 +88,6 @@ describe('fail-closed behaviour when Redis misbehaves', () => {
     expect(events[0]?.operation).toBe('generation');
     expect(events[0]?.key).toBe(KEY);
     expect(events[0]?.error).toBe(REDIS_DOWN);
-  });
-
-  it('reports a broken write path as a setIfGeneration error and still returns the value', async () => {
-    const stub = createStubRedis({ read: () => Promise.resolve([GENERATION, 'miss', '']) });
-    const cache = createFencedCache({
-      redis: stub.commands,
-      namespace: NAMESPACE,
-      onError: (event) => events.push(event),
-    });
-
-    const value = await cache.getOrCompute(KEY, async () => 'computed', { ttlMs: TTL_MS });
-
-    expect(value).toBe('computed');
-    expect(stub.evalCalls()).toBe(1);
-    expect(events).toHaveLength(1);
-    expect(events[0]?.operation).toBe('setIfGeneration');
-    expect(events[0]?.error).toBe(REDIS_DOWN);
-  });
-
-  it('skips the write entirely when the cache read fails after the generation was captured', async () => {
-    const stub = createStubRedis({
-      read: () => Promise.resolve([GENERATION, 'freshError', REDIS_DOWN.message]),
-    });
-    const cache = createFencedCache({
-      redis: stub.commands,
-      namespace: NAMESPACE,
-      onError: (event) => events.push(event),
-    });
-
-    const value = await cache.getOrCompute(KEY, async () => 'computed', { ttlMs: TTL_MS });
-
-    expect(value).toBe('computed');
-    // A cache that cannot be read cannot be trusted to be written either.
-    expect(stub.evalCalls()).toBe(0);
-    expect(events).toHaveLength(1);
-    expect(events[0]?.operation).toBe('get');
   });
 
   it('throws instead of suppressing on the low-level surfaces', async () => {

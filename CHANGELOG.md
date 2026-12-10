@@ -7,11 +7,6 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-### Changed
-
-- CI pins `actions/checkout` v7.0.1 and `actions/setup-node` v7.1.0, replacing the
-  Node 20-based v4 actions, and the test matrix adds Node 26.
-
 ## [0.2.2] - 2026-10-24
 
 ### Security

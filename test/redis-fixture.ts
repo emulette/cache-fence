@@ -3,8 +3,11 @@ import { Redis } from 'ioredis';
 import { createClient } from 'redis';
 import type { RedisCommands } from '../src/index';
 
-/** Server image under test. CI runs the suite once per supported Redis and Valkey image. */
-export const REDIS_IMAGE = process.env.REDIS_IMAGE ?? 'redis:7-alpine';
+/**
+ * Server image under test. The default is an exact version, so a run does not change when a
+ * server release moves a floating tag.
+ */
+export const REDIS_IMAGE = process.env.REDIS_IMAGE ?? 'redis:8.12.2-alpine';
 
 const REDIS_CLIENTS = ['node-redis', 'ioredis'] as const;
 type RedisClientName = (typeof REDIS_CLIENTS)[number];
@@ -33,7 +36,7 @@ function createRawClient(url: string) {
   return createClient({ url });
 }
 
-/** The connected node-redis client, used for baseline scenarios and raw inspection. */
+/** The connected node-redis client, used for raw inspection. */
 export type RawRedisClient = ReturnType<typeof createRawClient>;
 
 export interface RedisFixture {
